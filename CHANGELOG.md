@@ -14,6 +14,15 @@ The whole project — changelog, commits, code comments, tests and UI — is
 written in English (entries before 1.22 and between 1.33 and 1.40 were
 originally in Swedish and have been translated).
 
+## 1.48 (2026-12-09)
+
+- **Bare URLs are clickable in the live editor**: `https://…`, `www.…` (opened as `https://…`) and `<url>`
+  now get the link style and open in a new tab, like `[text](url)` already did. Trailing punctuation stays
+  out of the link, and the `<` `>` around an autolink are hidden while the caret is elsewhere.
+- **Links open only when the caret is not on their line**: on the active line, where the marks are showing,
+  a click places the caret as usual; this applies to `[text](url)` links too. On a phone the tap opens the
+  link at touchend without focusing the text (no keyboard); a drag still scrolls.
+
 ## 1.47 (2026-10-18)
 
 - **Ticking a checkbox on a phone works**: tapping a task box in the live view focused the editable text and

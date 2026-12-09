@@ -220,3 +220,75 @@ def test_new_note_empty_name_gets_a_date(page):
     assert pg.evaluate("editorHasFocus() && isNew")
     pg.keyboard.type("quick")
     _wait(pg, "!isNew && /^\\d{4}-\\d{2}-\\d{2}/.test(activeNoteId)")
+
+
+LINKS = """# Links
+
+Bare https://example.org/a, and www.example.net/b. Also <https://example.com/c> here.
+
+A [named](https://example.com/named) link.
+
+Plain end line
+"""
+
+
+def _open_links(pg):
+    # Replace window.open so clicks can be observed without new tabs.
+    pg.evaluate("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; 0")
+
+
+def _links_page(server, browser, **ctx_args):
+    url, notes = server
+    (notes / "links.md").write_text(LINKS)
+    bm.build_index()
+    ctx = browser.new_context(**ctx_args)
+    ctx.add_init_script(f"localStorage.setItem('hexnotes_token', '{TOKEN}');"
+                        "localStorage.removeItem('hexnotes_editor');")
+    pg = ctx.new_page()
+    pg.goto(url + "/#links")
+    _wait(pg, "typeof LIVE !== 'undefined' && activeNoteId === 'links' && liveShown")
+    pg.evaluate("document.activeElement.blur()")
+    _open_links(pg)
+    return ctx, pg
+
+
+def test_bare_urls_are_decorated(server, browser):
+    ctx, pg = _links_page(server, browser)
+    hrefs = pg.evaluate("[...document.querySelectorAll('.cm-lp-link')].map(e => [e.textContent, e.dataset.href])")
+    assert hrefs == [
+        ["https://example.org/a", "https://example.org/a"],   # trailing comma stays out
+        ["www.example.net/b", "https://www.example.net/b"],   # www. gets a scheme
+        ["https://example.com/c", "https://example.com/c"],
+        ["named", "https://example.com/named"],
+    ]
+    assert "<https://example.com/c>" not in _visible_text(pg)   # angle brackets hidden off the line
+    ctx.close()
+
+
+@pytest.mark.parametrize("idx,want", [
+    (0, "https://example.org/a"),
+    (1, "https://www.example.net/b"),
+    (2, "https://example.com/c"),
+    (3, "https://example.com/named"),
+])
+def test_click_opens_link_when_caret_elsewhere(server, browser, idx, want):
+    ctx, pg = _links_page(server, browser)
+    pg.locator(".cm-lp-link").nth(idx).click()
+    assert pg.evaluate("window.__opened") == [want]
+    ctx.close()
+
+
+@pytest.mark.parametrize("idx", [0, 3])
+def test_click_on_active_line_edits_instead(server, browser, idx):
+    ctx, pg = _links_page(server, browser)
+    # put the caret on the link's own line (end of the document line)
+    line = 3 if idx == 0 else 5
+    pg.evaluate(f"liveView.focus(); liveView.dispatch({{ selection: {{ anchor: liveView.state.doc.line({line}).to }} }})")
+    pg.locator(".cm-lp-link").nth(idx).click()
+    assert pg.evaluate("window.__opened") == []
+    # and a click on a link from another line opens it again
+    pg.evaluate("liveView.dispatch({ selection: { anchor: liveView.state.doc.line(7).to } })")
+    pg.locator(".cm-lp-link").nth(idx).click()
+    assert len(pg.evaluate("window.__opened")) == 1
+    ctx.close()
+

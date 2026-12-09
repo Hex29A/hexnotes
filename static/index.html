@@ -1560,6 +1560,14 @@ function liveExtensions() {
   const WIKI = /\[\[([^\[\]\n]+)\]\]/g;
   const CODE_NODES = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'CodeText']);
 
+  // The URL a bare autolink opens: www. gets https://, anything without a
+  // web scheme (e.g. an email autolink) is not made clickable.
+  function bareHref(raw) {
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (/^www\./i.test(raw)) return 'https://' + raw;
+    return null;
+  }
+
   function build(view) {
     const { state } = view;
     const doc = state.doc;
@@ -1606,6 +1614,21 @@ function liveExtensions() {
               hideSpan(text.to, node.to);
             }
             return false;
+          } else if (n === 'URL') {
+            // Bare URLs: GFM autolinks (https://…, www.…) and <url>. URLs that
+            // belong to [text](url), images and reference definitions are
+            // handled elsewhere or left alone.
+            const par = node.node.parent;
+            if (!par || par.name === 'Link' || par.name === 'Image' || par.name === 'LinkReference') return;
+            const href = bareHref(doc.sliceString(node.from, node.to));
+            if (href && sameLine(node.from, node.to)) {
+              out.push(Decoration.mark({ class: 'cm-lp-link', attributes: { 'data-href': href } })
+                .range(node.from, node.to));
+            }
+            if (par.name === 'Autolink' && !touches(par.from, par.to)) {
+              if (doc.sliceString(par.from, par.from + 1) === '<') hideSpan(par.from, node.from);
+              if (doc.sliceString(par.to - 1, par.to) === '>') hideSpan(node.to, par.to);
+            }
           } else if (n === 'ListMark') {
             const item = node.node.parent;
             const task = item?.getChild('Task');
@@ -1673,9 +1696,22 @@ function liveExtensions() {
   // shortcuts, Tab, list continuation — highest precedence so CodeMirror's
   // own Mod-i/Mod-Enter bindings never see them), links open on click, and
   // blur/scroll are relayed for the [[ suggestion popup.
+  let linkTouch = null;
+  // A link opens in a new tab only when the caret is not on its line: on the
+  // active line the marks are showing and a click edits as usual.
+  function openLink(el, view) {
+    const href = el.dataset.href;
+    if (!/^(https?:|mailto:)/i.test(href)) return false;
+    if (view.hasFocus) {
+      const line = view.state.doc.lineAt(view.posAtDOM(el));
+      if (view.state.selection.ranges.some(r => r.from <= line.to && r.to >= line.from)) return false;
+    }
+    window.open(href, '_blank', 'noopener');
+    return true;
+  }
   const appHooks = CM.Prec.highest(EditorView.domEventHandlers({
     keydown(e) { editorKeydown(e); return e.defaultPrevented; },
-    mousedown(e) {
+    mousedown(e, view) {
       if (e.button !== 0 || e.shiftKey) return false;
       const wiki = e.target.closest?.('[data-wiki]');
       const link = e.target.closest?.('[data-href]');
@@ -1687,11 +1723,24 @@ function liveExtensions() {
         if (isMobile) hideMobileList();
         return true;
       }
-      if (link && /^(https?:|mailto:)/i.test(link.dataset.href)) {
-        e.preventDefault();
-        window.open(link.dataset.href, '_blank', 'noopener');
-        return true;
-      }
+      if (link && openLink(link, view)) { e.preventDefault(); return true; }
+      return false;
+    },
+    // A tap focuses the text and moves the caret before any mouse event, so
+    // links are opened at touchend (a drag still scrolls), cancelling the
+    // synthetic click that would otherwise follow.
+    touchstart(e) {
+      const t = e.touches[0];
+      linkTouch = t && e.target.closest?.('[data-href]') ? { x: t.clientX, y: t.clientY } : null;
+      return false;
+    },
+    touchend(e, view) {
+      const t = e.changedTouches[0];
+      const start = linkTouch;
+      linkTouch = null;
+      const link = e.target.closest?.('[data-href]');
+      if (!start || !t || !link || Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return false;
+      if (openLink(link, view)) { e.preventDefault(); return true; }
       return false;
     },
     blur() { $editor.dispatchEvent(new Event('blur')); return false; },

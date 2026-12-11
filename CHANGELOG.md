@@ -8,11 +8,21 @@ exposed via `GET /health` and shown in the top bar.
 The service worker cache name (`hexnotes-vN` in `static/sw.js`) is **not** tied
 to the app version — it is only bumped when the caching strategy itself
 changes. Since 1.4 the app shell is network-first, so deploys reach clients
-without a cache bump.
+without a cache bump. Exception: vendor files are cache-first, so rebuilding a
+vendor file under the same name (as the CodeMirror bundle in 1.49) needs a
+cache bump, or installed clients keep the old file.
 
 The whole project — changelog, commits, code comments, tests and UI — is
 written in English (entries before 1.22 and between 1.33 and 1.40 were
 originally in Swedish and have been translated).
+
+
+## 1.50 (2026-12-11)
+
+- Fix: login and editor did nothing on clients that still had the pre-1.49
+  CodeMirror bundle cached (1.49 rebuilt it under the same file name, and
+  vendor files are cache-first).
+  Service worker cache bumped to `hexnotes-v9`.
 
 ## 1.49 (2026-12-11)
 

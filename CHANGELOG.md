@@ -14,6 +14,27 @@ The whole project — changelog, commits, code comments, tests and UI — is
 written in English (entries before 1.22 and between 1.33 and 1.40 were
 originally in Swedish and have been translated).
 
+## 1.49 (2026-12-11)
+
+- **Tables render in the live editor**: a GFM table is shown as a real table (header, column alignment,
+  bold/code/links inside cells, wide tables scroll sideways) while the caret is outside it. Click or tap a
+  cell and the source comes back with the caret in that cell; move away and it renders again. Tables inside
+  lists, quotes or code are left as text.
+- **Images render in the live editor**: `![alt](src)` shows the picture for same-origin and `data:image/`
+  sources, and the source returns when the caret touches it. Remote images (`https://…`) are *not* loaded:
+  the CSP (`img-src 'self' data:`) blocks them on purpose, since an image URL is a way to send data out if a
+  script ever got past DOMPurify. They show as a clickable `🖼 alt` placeholder that opens the address.
+- **Bare URLs keep their port and path**: `http://192.0.2.10:11067/x?y=1` linked only `http://192.0.2.10`,
+  because the Markdown parser's autolink stops at the host. The link now covers port and path; trailing
+  punctuation and an unmatched `)` stay out.
+- **Backslash escapes**: the `\` in `\*`, `\#` etc. is hidden while the caret is elsewhere.
+- **Setext headings** (`Title` over `=====` or `-----`): the underline is hidden until the caret is in the
+  heading.
+- Inline HTML is still shown as source text, never rendered.
+- The bundled CodeMirror now also exports `StateField` and `StateEffect` (block widgets need a state field).
+  Rebuilt with the same pinned versions; transitive dependencies have no lockfile, so the file is not
+  byte-identical to the previous build.
+
 ## 1.48 (2026-12-09)
 
 - **Bare URLs are clickable in the live editor**: `https://…`, `www.…` (opened as `https://…`) and `<url>`

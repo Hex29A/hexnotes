@@ -242,3 +242,22 @@ def test_inline_html_is_shown_as_text_never_rendered(server, browser):
     assert pg.locator(".cm-content b, .cm-content img.cm-lp-img").count() == 0
     assert "<b>bold?</b>" in _visible_text(pg)
     ctx.close()
+
+
+def test_login_works_when_the_codemirror_bundle_is_stale(server, browser):
+    url, _ = server
+    ctx = browser.new_context()
+    ctx.route("**/vendor/codemirror-*.js",
+              lambda route: route.fulfill(status=200, content_type="text/javascript",
+                                          body="var CM = { EditorView: function () {} };"))
+    pg = ctx.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(url + "/")
+    pg.wait_for_selector("#auth-token")
+    pg.fill("#auth-token", TOKEN)
+    pg.click("#auth-submit")
+    _wait(pg, "getComputedStyle(document.getElementById('auth-screen')).display === 'none'")
+    assert pg.evaluate("LIVE === false")
+    assert not errors, errors
+    ctx.close()

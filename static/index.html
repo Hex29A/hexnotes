@@ -19,7 +19,7 @@ try {
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script src="/vendor/marked-15.0.12.min.js"></script>
 <script src="/vendor/purify-3.4.15.min.js"></script>
-<script src="/vendor/codemirror-6.36.8.min.js"></script>
+<script src="/vendor/codemirror-6.36.8.0147d937.min.js"></script>
 <style>
 /* === SECTION: CSS RESET & VARIABLES === */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1441,7 +1441,15 @@ const LIVE = (() => {
     if (p === 'classic' || p === 'live') localStorage.setItem('hexnotes_editor', p);
     else pref = localStorage.getItem('hexnotes_editor');
   } catch {}
-  return pref !== 'classic' && typeof CM !== 'undefined';
+  // Every export the live editor uses must be there. A bundle that is stale
+  // (an older file served next to a newer page) would otherwise throw while
+  // the editor is built, which stops this whole script: no login, no app.
+  const needs = ['EditorState', 'EditorView', 'StateField', 'StateEffect', 'Decoration', 'WidgetType',
+    'ViewPlugin', 'Prec', 'keymap', 'history', 'defaultKeymap', 'historyKeymap', 'syntaxTree',
+    'syntaxHighlighting', 'HighlightStyle', 'Language', 'defineLanguageFacet', 'markdownParser', 'GFM', 'tags'];
+  const complete = typeof CM !== 'undefined' && needs.every(k => CM[k] != null)
+    && CM.EditorView.focusChangeEffect != null;
+  return pref !== 'classic' && complete;
 })();
 let liveView = null;
 let liveShown = false;   // live view visible (the textarea is hidden)

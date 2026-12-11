@@ -28,3 +28,11 @@ sha256sum static/vendor/marked-<ver>.min.js   # compare against unpkg.com
 
 Then update the `<script src>` in `static/index.html`, the `STATIC` list plus the
 `CACHE` name in `static/sw.js`, and this table.
+
+## CodeMirror bundle
+
+`codemirror-<version>.<hash>.min.js` is built by `scripts/cm-bundle/build.sh` (pinned versions in its
+`package.json`; transitive dependencies are not locked). The `<hash>` is the first 8 hex digits of the file's
+SHA-256 and is part of the name on purpose: vendor files are cache-first, so a rebuild must be a new URL.
+After a rebuild, delete the old file, update the `<script src>` in `static/index.html` and the `STATIC` list in
+`static/sw.js`, and bump `CACHE`. `tests/test_vendor_cache.py` checks the name against the content.

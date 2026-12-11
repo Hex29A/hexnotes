@@ -8,21 +8,35 @@ exposed via `GET /health` and shown in the top bar.
 The service worker cache name (`hexnotes-vN` in `static/sw.js`) is **not** tied
 to the app version — it is only bumped when the caching strategy itself
 changes. Since 1.4 the app shell is network-first, so deploys reach clients
-without a cache bump. Exception: vendor files are cache-first, so rebuilding a
-vendor file under the same name (as the CodeMirror bundle in 1.49) needs a
-cache bump, or installed clients keep the old file.
+without a cache bump. Exception: vendor files are cache-first, so a vendor file
+is never rebuilt under its old name (1.49 did, and installed phones kept the
+old file next to the new page). The CodeMirror bundle's name carries a hash of
+its content (`codemirror-<version>.<sha256[:8]>.min.js`); a test fails if the
+content changes without the name.
 
 The whole project — changelog, commits, code comments, tests and UI — is
 written in English (entries before 1.22 and between 1.33 and 1.40 were
 originally in Swedish and have been translated).
 
+## 1.52 (2026-12-11)
 
-## 1.51 (2026-12-11)
+Brings back the 1.49 live-editor features (tables, images, URLs with a port, escapes, setext headings),
+which 1.51 had rolled back, with the cause of the broken login fixed.
 
-- Rollback of 1.49 (tables, images and ports in the live editor): on an iPhone
-  the login button did nothing. The 1.48 editor and CodeMirror bundle are back;
-  1.49 returns once it works in mobile WebKit. Service worker cache bumped to
-  `hexnotes-v10`.
+- **What went wrong in 1.49**: the CodeMirror bundle was rebuilt under its old file name. Vendor files are
+  cache-first in the service worker (and `cache.addAll` can be answered from the HTTP cache), so a phone that
+  had the old bundle got the new page next to it. The new editor code needs `StateField`/`StateEffect`, which
+  the old bundle lacks; building the editor threw, which stopped the whole start-up script, so the Connect
+  button had no handler and the floating button showed on the login screen. Bumping the cache name (1.50) did
+  not shake the old file loose.
+- **The bundle file name now carries a content hash** (`codemirror-6.36.8.<sha256[:8]>.min.js`), so a rebuilt
+  bundle is always a new URL that no cache can answer with the old file. `scripts/cm-bundle/build.sh` names the
+  output that way, and tests check that the name matches the content and that the page and service worker
+  point at the same, existing file.
+- **A stale or incomplete bundle can no longer break login**: the live editor is only used when the bundle has
+  every export it needs; otherwise the app quietly runs with the classic editor. Tested with a stale bundle in
+  Chromium and in iPhone (WebKit) emulation, plus the login form from a clean phone.
+- Service worker cache bumped to `hexnotes-v11`.
 
 ## 1.50 (2026-12-11)
 

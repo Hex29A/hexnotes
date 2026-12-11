@@ -608,10 +608,20 @@ input { font-family: var(--font); color: var(--text-primary); background: var(--
 .cm-lp-codeblock { background: var(--bg-card); }
 .cm-lp-quote { border-left: 3px solid var(--accent); padding-left: 12px !important; color: var(--text-muted); }
 .cm-lp-link { color: var(--accent); text-decoration: underline; cursor: pointer; }
+.cm-lp-link span { color: inherit; }
 .cm-lp-wiki { color: var(--accent); border-bottom: 1px solid var(--accent); cursor: pointer; }
 .cm-lp-wiki-missing { color: var(--error-text); border-bottom: 1px dashed var(--error-text); }
 .cm-lp-bullet { color: var(--text-muted); }
 .cm-lp-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: 1px solid var(--border); }
+.cm-lp-img { max-width: 100%; max-height: 480px; vertical-align: middle; border-radius: 4px; }
+.cm-lp-img-ext { color: var(--accent); border-bottom: 1px dotted var(--accent); cursor: pointer; }
+.cm-lp-tablewrap { overflow-x: auto; margin: 4px 0; }
+.cm-lp-table { border-collapse: collapse; font-size: 0.95em; cursor: text; }
+.cm-lp-table th, .cm-lp-table td { border: 1px solid var(--border); padding: 4px 10px; vertical-align: top; }
+.cm-lp-table th { background: var(--bg-card); font-weight: 700; }
+.cm-lp-table a { color: var(--accent); text-decoration: underline; cursor: pointer; }
+.cm-lp-table code { background: var(--bg-card); border-radius: 3px; }
+.cm-lp-setext-mark { height: 4px; overflow: hidden; font-size: 0; }
 .cm-lp-task { cursor: pointer; width: 15px; height: 15px; accent-color: var(--accent); margin: 0 2px 0 0; vertical-align: middle; }
 @media (pointer: coarse) { .cm-lp-task { width: 20px; height: 20px; margin-right: 4px; } }
 #save-indicator {
@@ -1552,11 +1562,103 @@ function liveExtensions() {
     }
   }
 
+  // ![alt](src): same-origin and data: images are shown; anything else is
+  // blocked by the CSP (img-src 'self' data:, on purpose: an image URL is a
+  // channel out for a script that got past DOMPurify), so it becomes a
+  // clickable placeholder instead of a broken image.
+  function imageSrcAllowed(src) {
+    if (/^data:image\//i.test(src)) return true;
+    try { return new URL(src, location.href).origin === location.origin; } catch (e) { return false; }
+  }
+  class ImageWidget extends WidgetType {
+    constructor(alt, src) { super(); this.alt = alt; this.src = src; }
+    eq(o) { return o.alt === this.alt && o.src === this.src; }
+    placeholder() {
+      const s = document.createElement('span');
+      s.className = 'cm-lp-img-ext';
+      s.textContent = '\u{1F5BC} ' + (this.alt || this.src);
+      s.title = this.src;
+      if (/^https?:\/\//i.test(this.src)) s.dataset.href = this.src;
+      return s;
+    }
+    toDOM() {
+      if (!imageSrcAllowed(this.src)) return this.placeholder();
+      const img = document.createElement('img');
+      img.className = 'cm-lp-img';
+      img.alt = this.alt;
+      img.src = this.src;
+      img.addEventListener('error', () => img.replaceWith(this.placeholder()));
+      return img;
+    }
+    // clicks reach the editor: the caret lands on the image, which shows its source
+    ignoreEvent() { return false; }
+  }
+
+  // GFM table, rendered as a real table while the caret is outside it.
+  // Cells go through marked + DOMPurify like the old preview did.
+  class TableWidget extends WidgetType {
+    constructor(head, rows, aligns) {
+      super();
+      this.head = head; this.rows = rows; this.aligns = aligns;
+      this.key = JSON.stringify([head, rows, aligns]);
+    }
+    eq(o) { return o.key === this.key; }
+    cell(tag, c, i) {
+      const el = document.createElement(tag);
+      el.dataset.off = c ? c.off : 0;
+      if (this.aligns[i]) el.style.textAlign = this.aligns[i];
+      if (c && c.text) {
+        const frag = DOMPurify.sanitize(marked.parseInline(c.text), { RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ['img'] });
+        for (const a of frag.querySelectorAll('a:not([data-wiki])')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+        el.appendChild(frag);
+      }
+      return el;
+    }
+    toDOM(view) {
+      const wrap = document.createElement('div');
+      wrap.className = 'cm-lp-tablewrap';
+      const table = document.createElement('table');
+      table.className = 'cm-lp-table';
+      const n = this.aligns.length;
+      const addRow = (parent, cells, tag) => {
+        const tr = document.createElement('tr');
+        for (let i = 0; i < n; i++) tr.appendChild(this.cell(tag, cells[i], i));
+        parent.appendChild(tr);
+      };
+      const thead = table.createTHead();
+      addRow(thead, this.head, 'th');
+      const tbody = table.createTBody();
+      for (const r of this.rows) addRow(tbody, r, 'td');
+      wrap.appendChild(table);
+      // Links work as links; a click anywhere else puts the caret in that
+      // cell, which turns the table back into its source for editing.
+      wrap.addEventListener('mousedown', e => {
+        if (e.button !== 0) return;
+        const wiki = e.target.closest('a[data-wiki]');
+        if (wiki) {
+          e.preventDefault();
+          const note = findNoteByWikiName(wiki.dataset.wiki);
+          if (note) { openNote(note.id); if (isMobile) hideMobileList(); }
+          return;
+        }
+        if (e.target.closest('a')) return;
+        e.preventDefault();
+        const cell = e.target.closest('td, th');
+        const pos = view.posAtDOM(wrap) + (cell ? Number(cell.dataset.off) : 0);
+        view.focus();
+        view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+      });
+      return wrap;
+    }
+    ignoreEvent() { return true; }
+  }
+
   const hide = Decoration.replace({});
   const bullet = Decoration.replace({ widget: new TextWidget('•', 'cm-lp-bullet') });
   const hr = Decoration.replace({ widget: new TextWidget('', 'cm-lp-hr') });
   const lineQuote = Decoration.line({ class: 'cm-lp-quote' });
   const lineCode = Decoration.line({ class: 'cm-lp-codeblock' });
+  const lineSetext = Decoration.line({ class: 'cm-lp-setext-mark' });
   const WIKI = /\[\[([^\[\]\n]+)\]\]/g;
   const CODE_NODES = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'CodeText']);
 
@@ -1566,6 +1668,69 @@ function liveExtensions() {
     if (/^https?:\/\//i.test(raw)) return raw;
     if (/^www\./i.test(raw)) return 'https://' + raw;
     return null;
+  }
+
+  // Tables are block widgets, which CodeMirror only accepts from a state
+  // field (not a plugin). The field needs to know whether the editor has
+  // focus: unfocused, the caret is only a remembered position and must not
+  // keep a table in source form.
+  const setFocus = CM.StateEffect.define();
+  function tableDecorations(state, focused) {
+    const doc = state.doc;
+    const out = [];
+    syntaxTree(state).iterate({
+      enter(node) {
+        if (node.name !== 'Table') return node.name === 'Document' ? undefined : false;
+        // only top-level tables: inside a list or quote the lines carry a prefix
+        if (node.node.parent?.name !== 'Document' || doc.lineAt(node.from).from !== node.from) return false;
+        if (focused && state.selection.ranges.some(r => r.from <= node.to && r.to >= node.from)) return false;
+        const cellsOf = row => row.getChildren('TableCell').map(c => ({
+          text: doc.sliceString(c.from, c.to).trim(), off: c.from - node.from,
+        }));
+        const head = node.node.getChild('TableHeader');
+        if (!head) return false;
+        const rows = node.node.getChildren('TableRow').map(cellsOf);
+        const headCells = cellsOf(head);
+        const delim = doc.lineAt(head.to + 1);
+        const aligns = delim.text.split('|').map(x => x.trim()).filter(Boolean).map(x =>
+          /^:-*:$/.test(x) ? 'center' : /^-*:$/.test(x) ? 'right' : /^:-*$/.test(x) ? 'left' : '');
+        const n = Math.max(headCells.length, 1);
+        while (aligns.length < n) aligns.push('');
+        out.push(Decoration.replace({ widget: new TableWidget(headCells, rows, aligns.slice(0, n)), block: true })
+          .range(node.from, node.to));
+        return false;
+      },
+    });
+    return Decoration.set(out, true);
+  }
+  const tableField = CM.StateField.define({
+    create(state) { return { focused: false, deco: tableDecorations(state, false) }; },
+    update(v, tr) {
+      let focused = v.focused;
+      for (const e of tr.effects) if (e.is(setFocus)) focused = e.value;
+      if (tr.docChanged || tr.selection || focused !== v.focused
+          || syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+        return { focused, deco: tableDecorations(tr.state, focused) };
+      }
+      return v;
+    },
+    provide: f => EditorView.decorations.from(f, v => v.deco),
+  });
+
+  // The GFM autolink parser stops at the host, so http://10.0.0.1:8080/a?b
+  // would link only http://10.0.0.1. Extends the URL over a port and whatever
+  // path follows, leaving trailing punctuation (and an unmatched ")") out.
+  function bareUrlEnd(doc, node) {
+    const rest = doc.sliceString(node.to, doc.lineAt(node.to).to);
+    const m = /^:\d{1,5}(?:[\/?#][^\s<]*)?/.exec(rest);
+    if (!m) return node.to;
+    let ext = m[0].replace(/[?!.,:;*_~'"]+$/, '');
+    const count = (str, ch) => str.split(ch).length - 1;
+    const whole = () => doc.sliceString(node.from, node.to) + ext;
+    while (ext.endsWith(')') && count(whole(), ')') > count(whole(), '(')) {
+      ext = ext.slice(0, -1).replace(/[?!.,:;*_~'"]+$/, '');
+    }
+    return node.to + ext.length;
   }
 
   function build(view) {
@@ -1620,14 +1785,34 @@ function liveExtensions() {
             // handled elsewhere or left alone.
             const par = node.node.parent;
             if (!par || par.name === 'Link' || par.name === 'Image' || par.name === 'LinkReference') return;
-            const href = bareHref(doc.sliceString(node.from, node.to));
-            if (href && sameLine(node.from, node.to)) {
+            const end = par.name === 'Autolink' ? node.to : bareUrlEnd(doc, node);
+            const href = bareHref(doc.sliceString(node.from, end));
+            if (href && sameLine(node.from, end)) {
               out.push(Decoration.mark({ class: 'cm-lp-link', attributes: { 'data-href': href } })
-                .range(node.from, node.to));
+                .range(node.from, end));
             }
             if (par.name === 'Autolink' && !touches(par.from, par.to)) {
               if (doc.sliceString(par.from, par.from + 1) === '<') hideSpan(par.from, node.from);
               if (doc.sliceString(par.to - 1, par.to) === '>') hideSpan(node.to, par.to);
+            }
+          } else if (n === 'Image') {
+            const marks = node.node.getChildren('LinkMark');
+            const url = node.node.getChild('URL');
+            if (!url || marks.length < 2 || touches(node.from, node.to) || !sameLine(node.from, node.to)) return;
+            const src = doc.sliceString(url.from, url.to).replace(/^<|>$/g, '');
+            const alt = doc.sliceString(marks[0].to, marks[1].from);
+            out.push(Decoration.replace({ widget: new ImageWidget(alt, src) }).range(node.from, node.to));
+            return false;
+          } else if (n === 'Escape') {
+            // \* \_ \# …: the backslash goes while the caret is elsewhere
+            if (!touches(node.from, node.to)) hideSpan(node.from, node.from + 1);
+          } else if (n === 'HeaderMark' && node.node.parent?.name.startsWith('SetextHeading')) {
+            // the ===== / ----- underline: hidden (the line collapses to a thin gap) while the caret is elsewhere
+            const p = node.node.parent;
+            const l = doc.lineAt(node.from);
+            if (!touches(p.from, p.to) && l.from === node.from) {
+              out.push(lineSetext.range(l.from));
+              hideSpan(node.from, node.to);
             }
           } else if (n === 'ListMark') {
             const item = node.node.parent;
@@ -1764,6 +1949,8 @@ function liveExtensions() {
     mdLang.extension ?? mdLang,
     CM.syntaxHighlighting(highlight),
     livePreview,
+    tableField,
+    EditorView.focusChangeEffect.of((state, focusing) => setFocus.of(focusing)),
     appHooks,
     toModel,
     EditorView.lineWrapping,

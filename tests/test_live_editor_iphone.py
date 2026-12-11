@@ -39,3 +39,42 @@ def test_tap_on_active_line_edits_instead(server, webkit):
     pg.locator(".cm-lp-link").nth(1).tap()
     assert pg.evaluate("window.__opened") == []
     ctx.close()
+
+
+def _note_page(server, browser, name, text, **ctx_args):
+    import backend.main as bm
+    from tests.test_format_shortcuts import TOKEN
+    from tests.test_live_editor_blocks import _wait
+    url, notes = server
+    (notes / f"{name}.md").write_text(text)
+    bm.build_index()
+    ctx = browser.new_context(**ctx_args)
+    ctx.add_init_script(f"localStorage.setItem('hexnotes_token', '{TOKEN}');"
+                        "localStorage.removeItem('hexnotes_editor');")
+    pg = ctx.new_page()
+    pg.goto(f"{url}/#{name}")
+    _wait(pg, f"typeof LIVE !== 'undefined' && activeNoteId === '{name}' && liveShown")
+    pg.evaluate("document.activeElement.blur()")
+    pg.evaluate("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; 0")
+    return ctx, pg
+
+
+def test_tap_on_port_url_opens_whole_url(server, webkit):
+    browser, device = webkit
+    ctx, pg = _note_page(server, browser, "p", "go http://192.0.2.10:11067/x now\n", **device)
+    pg.locator(".cm-lp-link").tap()
+    assert pg.evaluate("window.__opened") == ["http://192.0.2.10:11067/x"]
+    ctx.close()
+
+
+def test_table_fits_the_phone_and_tap_edits_the_cell(server, webkit):
+    browser, device = webkit
+    wide = "| a | b | c |\n|---|---|---|\n| " + " | ".join(["x" * 30] * 3) + " |\n"
+    ctx, pg = _note_page(server, browser, "t", "# T\n\n" + wide + "\nend\n", **device)
+    assert pg.locator("table.cm-lp-table").count() == 1
+    # a wide table scrolls inside its own box instead of widening the page
+    assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    pg.locator(".cm-lp-table th", has_text="b").tap()
+    assert pg.locator("table.cm-lp-table").count() == 0
+    assert pg.evaluate("liveView.state.sliceDoc(liveView.state.selection.main.head, liveView.state.selection.main.head + 1)") == "b"
+    ctx.close()

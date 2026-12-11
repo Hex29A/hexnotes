@@ -17,6 +17,13 @@ written in English (entries before 1.22 and between 1.33 and 1.40 were
 originally in Swedish and have been translated).
 
 
+## 1.51 (2026-12-11)
+
+- Rollback of 1.49 (tables, images and ports in the live editor): on an iPhone
+  the login button did nothing. The 1.48 editor and CodeMirror bundle are back;
+  1.49 returns once it works in mobile WebKit. Service worker cache bumped to
+  `hexnotes-v10`.
+
 ## 1.50 (2026-12-11)
 
 - Fix: login and editor did nothing on clients that still had the pre-1.49

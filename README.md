@@ -535,7 +535,7 @@ On a **fresh install** (completely empty notes directory) a starter `home.md` is
 - `Ctrl+M` or the `</>` button — switches to the **raw source** (a plain textarea) and back
 - Formatting shortcuts, list continuation and autocomplete work the same in both
 - Click a link to open it, a `[[wiki link]]` to go to that note, a checkbox to tick it
-- Tables render as tables and `data:`/same-origin images as pictures (click into them to edit the source). Remote images are shown as a clickable placeholder rather than loaded, because the CSP forbids foreign image requests. Inline HTML stays text. The backlinks footer is not shown in live mode
+- Not yet rendered in live mode: tables and images (shown as markdown), and the backlinks footer
 - `?editor=classic` in the URL switches that device back to the pre-1.43 editor (textarea + read-only preview, double-click to edit); `?editor=live` returns to live preview. The choice is remembered per device
 
 **New notes start in the name field:** type a name and press `Enter` (or `Tab`/`↓`) to go to the text, or press `Enter` right away for the usual date-and-slug filename.
@@ -602,7 +602,6 @@ docker compose run --rm hexnotes pytest tests/ -v --tb=short
 | `tests/test_list_ui.py` | Sidebar list errors, created-date ordering, All notes with date headings |
 | `tests/test_format_shortcuts.py` | Formatting shortcuts in a real browser: the transforms case by case, then the keys in the running app (undo, autosave, sidebar shortcut, AltGr, preview) — pinned to the classic editor |
 | `tests/test_live_editor.py` | Live-preview editor in a real browser: hidden marks, checkboxes, autosave, format keys, list continuation, source toggle, `[[` autocomplete and navigation, undo per note, new-note name field, `?editor=classic` |
-| `tests/test_live_editor_blocks.py` | Live editor blocks: GFM tables, images (and the CSP-blocked remote placeholder), URLs with a port, backslash escapes, setext headings, inline HTML left as text |
 | `tests/test_drafts.py` | Unsaved text survives a closed app: local drafts, save on hide, restore onto an unchanged note or as a separate note, back-to-back new notes |
 
 The browser tests (`test_format_shortcuts.py`, `test_live_editor.py`, `test_drafts.py`) drive Chromium through Playwright, which the Docker image does not ship, so they skip there. Run it locally:

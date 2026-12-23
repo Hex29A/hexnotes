@@ -15,7 +15,7 @@ import yaml
 from fastapi import FastAPI, HTTPException, Depends, Request, Query
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # The container's system mimetypes database has no .woff2 entry, so
 # StaticFiles was serving it as text/plain — combined with the
@@ -132,7 +132,8 @@ class NoteOut(BaseModel):
 class NoteCreate(BaseModel):
     content: str = ""
     filename: Optional[str] = None
-    ttl_hours: Optional[int] = None  # ephemeral note: auto-trash after N hours (24/48)
+    # ephemeral note: auto-trash after N hours (24/48)
+    ttl_hours: Optional[int] = Field(None, ge=0, le=8760)
 
 class NoteUpdate(BaseModel):
     content: str
@@ -222,6 +223,19 @@ def sanitize_filename(filename: str) -> str:
     if not filename.endswith(".md"):
         filename += ".md"
     return filename
+
+
+# Trash names put a timestamp in front of the filename, and most filesystems
+# stop at 255 bytes.
+MAX_FILENAME_BYTES = 200
+
+
+def validated_filename(filename: str) -> str:
+    """sanitize_filename, refusing what the filesystem cannot hold."""
+    name = sanitize_filename(filename)
+    if any(ord(c) < 32 for c in name) or len(name.encode("utf-8", "replace")) > MAX_FILENAME_BYTES:
+        raise HTTPException(status_code=422, detail="Invalid filename")
+    return name
 
 
 # ---------------------------------------------------------------------------
@@ -769,7 +783,7 @@ async def create_note(body: NoteCreate, _=Depends(require_token)):
     content = body.content or ""
 
     if body.filename:
-        filename = sanitize_filename(body.filename)
+        filename = validated_filename(body.filename)
         if (NOTES_PATH / filename).exists():
             raise HTTPException(status_code=409, detail="Conflict")
     else:
@@ -852,7 +866,7 @@ async def rename_note(note_id: str, body: NoteRename, _=Depends(require_token)):
     if note_id not in notes_index:
         raise HTTPException(status_code=404, detail="Note not found")
 
-    new_filename = sanitize_filename(body.new_filename)
+    new_filename = validated_filename(body.new_filename)
 
     new_path = NOTES_PATH / new_filename
     if new_path.exists():

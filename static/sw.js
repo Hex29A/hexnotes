@@ -30,8 +30,11 @@ self.addEventListener('fetch', e => {
   if (e.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     e.respondWith(
       fetch(e.request).then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put(e.request, copy));
+        // An error page must not replace the cached app shell
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put(e.request, copy));
+        }
         return res;
       }).catch(() =>
         caches.match(e.request).then(cached => cached || caches.match('/index.html'))

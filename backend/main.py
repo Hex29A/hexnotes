@@ -201,15 +201,20 @@ def extract_tags(text: str) -> list[str]:
 
 
 def parse_frontmatter(raw: str) -> tuple[dict, str]:
+    """(fields, body). A leading fenced block counts as frontmatter only when it
+    is a YAML mapping; anything else is the user's text and stays in the body."""
     m = FRONTMATTER_RE.match(raw)
-    meta = {}
-    if m:
-        try:
-            meta = yaml.safe_load(m.group(1)) or {}
-        except yaml.YAMLError:
-            meta = {}
-    body = raw[m.end():] if m else raw
-    return meta, body
+    if not m:
+        return {}, raw
+    try:
+        meta = yaml.safe_load(m.group(1))
+    except (yaml.YAMLError, ValueError):
+        return {}, raw
+    if meta is None:
+        meta = {}
+    if not isinstance(meta, dict):
+        return {}, raw
+    return meta, raw[m.end():]
 
 
 def sanitize_filename(filename: str) -> str:
@@ -272,7 +277,10 @@ def parse_expiry(value) -> Optional[datetime]:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-def _build_frontmatter(tags: list[str], created: Optional[str], pinned: bool = False, expires_at: Optional[str] = None) -> str:
+OWN_FIELDS = {"tags", "created", "pinned", "expires_at"}
+
+
+def _build_frontmatter(tags: list[str], created: Optional[str], pinned: bool = False, expires_at: Optional[str] = None, extra: Optional[dict] = None) -> str:
     """Frontmatter via safe_dump, never string formatting.
 
     An f-string here let any newline inside created/expires_at open a
@@ -292,6 +300,10 @@ def _build_frontmatter(tags: list[str], created: Optional[str], pinned: bool = F
         fields["pinned"] = True
     if expires_at:
         fields["expires_at"] = normalize_expiry(expires_at)
+    # Fields written by other tools are carried over unchanged
+    for key, value in (extra or {}).items():
+        if key not in OWN_FIELDS:
+            fields[key] = value
     body = yaml.safe_dump(
         fields,
         sort_keys=False,
@@ -302,9 +314,9 @@ def _build_frontmatter(tags: list[str], created: Optional[str], pinned: bool = F
     return "---" + chr(10) + body + "---" + chr(10)
 
 
-def _write_note_with_frontmatter(path: Path, content: str, created: Optional[str], pinned: bool = False, expires_at: Optional[str] = None):
+def _write_note_with_frontmatter(path: Path, content: str, created: Optional[str], pinned: bool = False, expires_at: Optional[str] = None, extra: Optional[dict] = None):
     tags = extract_tags(content)
-    fm = _build_frontmatter(tags, created, pinned, expires_at)
+    fm = _build_frontmatter(tags, created, pinned, expires_at, extra)
     path.write_text(fm + content, encoding="utf-8")
 
 
@@ -842,7 +854,7 @@ async def update_note(note_id: str, body: NoteUpdate, _=Depends(require_token)):
     pinned = bool(meta.get("pinned", False))
     expires_at = normalize_expiry(meta.get("expires_at"))
 
-    _write_note_with_frontmatter(path, body.content, created, pinned, expires_at)
+    _write_note_with_frontmatter(path, body.content, created, pinned, expires_at, extra=meta)
     invalidate(note_id)
     return notes_index[note_id]
 
@@ -886,7 +898,7 @@ async def pin_note(note_id: str, _=Depends(require_token)):
 
     new_pinned = not bool(meta.get("pinned", False))
     expires_at = normalize_expiry(meta.get("expires_at"))
-    _write_note_with_frontmatter(path, content, created, new_pinned, expires_at)
+    _write_note_with_frontmatter(path, content, created, new_pinned, expires_at, extra=meta)
     invalidate(note_id)
     return notes_index[note_id]
 

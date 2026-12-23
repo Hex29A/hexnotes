@@ -15,7 +15,7 @@ import yaml
 from fastapi import FastAPI, HTTPException, Depends, Request, Query
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # The container's system mimetypes database has no .woff2 entry, so
 # StaticFiles was serving it as text/plain — combined with the
@@ -110,6 +110,8 @@ async def security_headers(request: Request, call_next):
 # In-memory token list (source of truth at runtime)
 # ---------------------------------------------------------------------------
 TOKENS: list[dict] = []
+# Set when the token file exists but cannot be read; writing would replace it
+TOKENS_UNREADABLE = False
 
 # ---------------------------------------------------------------------------
 # Models
@@ -166,7 +168,8 @@ class HistoryVersionOut(BaseModel):
     content: str
 
 class TokenCreate(BaseModel):
-    name: str
+    # No slash: the name is a path segment in DELETE /admin/tokens/{name}
+    name: str = Field(min_length=1, max_length=100, pattern=r"^[^/]+$")
 
 class TokenOut(BaseModel):
     name: str
@@ -514,12 +517,17 @@ def _trash_meta(p: Path) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 def _load_tokens_from_file():
-    global TOKENS
+    global TOKENS_UNREADABLE
+    TOKENS_UNREADABLE = False
     try:
-        data = json.loads(TOKENS_FILE.read_text(encoding="utf-8"))
-        TOKENS[:] = data.get("tokens", [])
-    except Exception:
+        raw = TOKENS_FILE.read_text(encoding="utf-8")
+        if raw.strip():
+            TOKENS[:] = json.loads(raw).get("tokens", [])
+    except FileNotFoundError:
         pass
+    except Exception as exc:
+        TOKENS_UNREADABLE = True
+        print(f"[tokens] cannot read {TOKENS_FILE}: {exc}", flush=True)
 
 
 def _save_tokens_to_file():
@@ -680,6 +688,8 @@ async def health():
 
 @app.post("/admin/tokens", response_model=TokenOut)
 async def create_token(body: TokenCreate, _=Depends(require_admin)):
+    if TOKENS_UNREADABLE:
+        raise HTTPException(status_code=503, detail="Token file is unreadable, fix it and restart")
     for t in TOKENS:
         if t["name"] == body.name:
             raise HTTPException(status_code=409, detail=f"Token with name '{body.name}' already exists")

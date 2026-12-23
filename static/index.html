@@ -3538,7 +3538,9 @@ $btnConfirmYes.addEventListener('click', async () => {
   $confirmOverlay.classList.remove('active');
   if (!pendingDeleteId) return;
   try {
-    await apiFetch(`/api/notes/${encodeURIComponent(pendingDeleteId)}`, { method: 'DELETE' });
+    const res = await apiFetch(`/api/notes/${encodeURIComponent(pendingDeleteId)}`, { method: 'DELETE' });
+    // 404: already gone. Anything else leaves the note and its draft in place.
+    if (!res.ok && res.status !== 404) throw new Error();
     dropDraft(pendingDeleteId);
     notes = notes.filter(n => n.id !== pendingDeleteId);
     if (activeNoteId === pendingDeleteId) {
@@ -3547,7 +3549,9 @@ $btnConfirmYes.addEventListener('click', async () => {
       else showEmpty();
     }
     renderNotesList();
-  } catch {}
+  } catch {
+    showErrorBar('Could not delete the note');
+  }
   pendingDeleteId = null;
 });
 
